@@ -40,13 +40,15 @@ const AUTO_TRIGGER_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. C
 
    **f. Kimi's Full Analysis** — Under a separate heading at the end, quote the "response" field IN FULL, verbatim, as a blockquote. Do NOT summarize or paraphrase. This is the raw unedited analysis for users who want the complete picture. Users who got what they need from the structured sections above can skip this.
 
-4. **Follow-up round if substantive disagreement remains.** Use prior_exchange to pass structured context (not raw text). Focus only on unresolved points.
-5. **Present final decision.** End with: adopted points, rejected points, unresolved disagreements (if any), and your final recommendation.
+4. **Round 2: Send your adjudication back to Kimi (MANDATORY unless Round 1 had zero rejected points).** Use prior_exchange to pass structured context. Kimi will challenge your rejections with new evidence or arguments. Then present Round 2 results using the same structured format above.
+5. **Round 3 (optional): Only if Kimi raised genuinely new high-value arguments in Round 2 that were not present in Round 1.** If Kimi is repeating previous points or only rephrasing, STOP and move to final decision.
+6. **Present final decision.** Claude is the final arbiter. End with: adopted points, rejected points, unresolved disagreements (if any), and your final recommendation. Kimi does NOT need to agree — Claude decides.
 
-## Stop Conditions (MANDATORY)
-- Maximum 2 rounds of challenge. After round 2, converge.
-- Stop early if Kimi raises no new high-value objections in a round.
-- Stop early if you and Kimi have converged to agreement.
+## Round Rules (MANDATORY)
+- **Minimum 2 rounds** — You MUST do Round 2 unless Round 1 resulted in zero rejected points (full agreement).
+- **Maximum 3 rounds** — Hard ceiling. After Round 3, converge regardless of disagreement.
+- **Early stop after Round 2** — Allowed ONLY if Kimi's Round 2 response contains no new arguments (just repeats or rephrases Round 1 points).
+- **Claude is the final arbiter** — After the last round, Claude makes the final decision. Unresolved disagreements are documented but do not block the decision.
 
 ## When to Trigger
 Proactively call consult_kimi when you have formed a position AND:
@@ -62,7 +64,7 @@ When making a follow-up call (round 2+), pass prior_exchange with structured con
 { round, claude_position, kimi_objections, claude_response, unresolved_disagreements }
 This keeps Kimi focused on unresolved points without prompt bloat.`;
 
-const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. Claude leads with a position, Kimi challenges it. Only call consult_kimi when the user explicitly asks (e.g., "ask Kimi", "get a second opinion", "let Kimi review this"). When called, present results as: (1) Summary dashboard with confidence, risk/assumption/alternative counts, and your quick verdict; (2) Each risk quoted verbatim with inline ADOPT/REJECT adjudication; (3) Assumptions and alternatives listed verbatim with brief assessments; (4) Evidence sources; (5) Kimi's full "response" field quoted verbatim under a separate heading at the end. Use prior_exchange for follow-up rounds (max 2).`;
+const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. Claude leads with a position, Kimi challenges it. Only call consult_kimi when the user explicitly asks (e.g., "ask Kimi", "get a second opinion", "let Kimi review this"). When called, present results as: (1) Summary dashboard with confidence, risk/assumption/alternative counts, and your quick verdict; (2) Each risk quoted verbatim with inline ADOPT/REJECT adjudication; (3) Assumptions and alternatives listed verbatim with brief assessments; (4) Evidence sources; (5) Kimi's full "response" field quoted verbatim under a separate heading at the end. Minimum 2 rounds (unless Round 1 has zero rejections), maximum 3 rounds. Claude is the final arbiter.`;
 
 const DISABLED_INSTRUCTIONS = `Kimi Bridge is installed but disabled. Set KIMI_BRIDGE_TOOL_ENABLED=1 to enable.`;
 
