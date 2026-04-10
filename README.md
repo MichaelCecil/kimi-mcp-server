@@ -4,7 +4,7 @@
 
 ## What is This?
 
-Kimi MCP Server is an MCP (Model Context Protocol) bridge that lets Claude Code consult Kimi (another AI model) as a **read-only code analyst**. Think of it as giving Claude a "second opinion" — when facing complex design decisions, tricky bugs, or architectural trade-offs, Claude can ask Kimi to independently read and analyze the codebase, then bring those findings back to you.
+Kimi MCP Server is an MCP (Model Context Protocol) bridge that lets Claude Code consult Kimi (another AI model) as a **read-only code analyst with web research capabilities**. Think of it as giving Claude a "second opinion" — when facing complex design decisions, tricky bugs, or architectural trade-offs, Claude can ask Kimi to independently read the codebase and search the web for relevant context (documentation, known issues, best practices), then bring those findings back to you.
 
 ## Why Build This?
 
@@ -12,8 +12,8 @@ Single-model AI coding assistants have blind spots. When Claude is deep in a deb
 
 1. **Breaking echo chambers** — A second model reading the same code independently often catches what the first one missed
 2. **Structured disagreement** — Instead of vague "review this" requests, each consultation has a specific role (skeptic, architect, debugger, judge) with structured input/output schemas, forcing rigorous analysis
-3. **Read-only safety** — Kimi can only read files. It cannot execute commands, write files, or modify anything. Sensitive files (.env, credentials, keys) are explicitly blocked at the system prompt level
-4. **Evidence-based responses** — Every consultation returns which files Kimi actually read, so you can verify the analysis is grounded in real code, not hallucination
+3. **Read-only safety** — Kimi can read files and access the web, but it cannot execute commands, write files, or modify anything. Sensitive files (.env, credentials, keys) are explicitly blocked at the system prompt level
+4. **Evidence-based responses** — Every consultation returns which files Kimi read and which web searches it performed, so you can verify the analysis is grounded in real code and up-to-date information, not hallucination
 
 ## Design Philosophy
 
@@ -26,7 +26,7 @@ Single-model AI coding assistants have blind spots. When Claude is deep in a deb
 The core design principles:
 
 - **Structured over freeform** — Each role has a defined context schema. No "just look at this code" — you must specify what you're asking, what you've tried, and what constraints exist. This forces the caller (Claude) to organize its thinking before consulting.
-- **Read-only by design** — The Kimi agent is configured with only `ReadFile`, `Glob`, and `Grep` tools. No write, no exec, no network. This is enforced at both the agent config level and the system prompt level.
+- **Read-only by design** — The Kimi agent is configured with `ReadFile`, `Glob`, `Grep` (code), and `SearchWeb`, `FetchURL` (web). No write, no exec. This is enforced at both the agent config level and the system prompt level.
 - **Transparent evidence chain** — The response includes `evidence` (list of files Kimi read with tool traces) and `parse_ok` (whether the structured output parsed correctly). If `parse_ok` is false, you know something went wrong.
 - **Fail-safe over fail-silent** — Retryable errors (exit code 75) are surfaced as retryable. Parse failures return the raw response preview so the caller can still extract value. The `incomplete_trace` flag warns when tool call/result pairs are missing.
 
@@ -39,15 +39,16 @@ The core design principles:
 └─────────────┘                    └──────────────────┘              └──────────┘
                                           │                               │
                                    ┌──────┴──────┐                 ┌─────┴──────┐
-                                   │ Components: │                 │ Can only:  │
+                                   │ Components: │                 │ Can:       │
                                    │• server.ts  │                 │• ReadFile  │
                                    │• kimi-client│                 │• Glob      │
                                    │• prompt-    │                 │• Grep      │
-                                   │  builder    │                 │            │
-                                   │• response-  │                 │ Cannot:    │
-                                   │  parser     │                 │• Write     │
-                                   └─────────────┘                 │• Execute   │
-                                                                   │• Network   │
+                                   │  builder    │                 │• SearchWeb │
+                                   │• response-  │                 │• FetchURL  │
+                                   │  parser     │                 │            │
+                                   └─────────────┘                 │ Cannot:    │
+                                                                   │• Write     │
+                                                                   │• Execute   │
                                                                    └────────────┘
 ```
 
@@ -57,7 +58,7 @@ The core design principles:
 2. `server.ts` validates the input against role-specific Zod schemas
 3. `prompt-builder.ts` assembles a role-tailored prompt with formatted context
 4. `kimi-client.ts` spawns the Kimi CLI process, sends the prompt via stdin, and collects stream-json output
-5. `response-parser.ts` parses the stream-json, extracts tool traces (file reads), and validates the final JSON response
+5. `response-parser.ts` parses the stream-json, extracts tool traces (file reads and web searches), and validates the final JSON response
 6. The structured `ConsultResult` is returned to Claude Code
 
 **Module responsibilities:**
@@ -180,7 +181,7 @@ Every consultation returns a structured `ConsultResult`:
 
 Key fields to check:
 - `parse_ok` — whether Kimi's output parsed into the expected JSON schema
-- `evidence` — which files Kimi actually read (verify analysis is grounded)
+- `evidence` — which files Kimi read and which web searches it performed (verify analysis is grounded)
 - `incomplete_trace` — if true, some tool calls were missing results (may indicate timeout or error)
 
 ## Project Structure
@@ -193,7 +194,7 @@ kimi-mcp-server/
 │   ├── prompt-builder.ts     # Role templates and context formatting
 │   └── response-parser.ts    # Stream-JSON parsing, tool trace extraction
 ├── config/
-│   ├── readonly-consultant.yaml  # Kimi agent config (read-only tools only)
+│   ├── readonly-consultant.yaml  # Kimi agent config (read-only + web tools)
 │   ├── system-prompt.md          # Kimi system prompt with security rules
 │   └── empty-mcp.json            # Empty MCP config for isolated Kimi runs
 ├── package.json

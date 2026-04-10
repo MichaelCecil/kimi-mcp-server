@@ -4,7 +4,7 @@
 
 ## 这是什么？
 
-Kimi MCP Server 是一个 MCP（Model Context Protocol）桥接服务，让 Claude Code 可以咨询 Kimi（另一个 AI 模型）作为**只读代码分析师**。你可以把它理解为给 Claude 提供一个"第二意见"——当面对复杂的设计决策、棘手的 Bug 或架构权衡时，Claude 可以请 Kimi 独立阅读和分析代码库，然后把分析结果带回给你。
+Kimi MCP Server 是一个 MCP（Model Context Protocol）桥接服务，让 Claude Code 可以咨询 Kimi（另一个 AI 模型）作为**具备联网能力的只读代码分析师**。你可以把它理解为给 Claude 提供一个"第二意见"——当面对复杂的设计决策、棘手的 Bug 或架构权衡时，Claude 可以请 Kimi 独立阅读代码库并搜索网络获取相关上下文（文档、已知问题、最佳实践），然后把分析结果带回给你。
 
 ## 为什么要做这个？
 
@@ -12,8 +12,8 @@ Kimi MCP Server 是一个 MCP（Model Context Protocol）桥接服务，让 Clau
 
 1. **打破信息茧房** — 第二个模型独立阅读同一份代码，往往能发现第一个模型遗漏的问题
 2. **结构化分歧** — 每次咨询都有明确的角色（质疑者、架构师、调试器、评判者）和结构化的输入/输出 Schema，强制进行严谨的分析
-3. **只读安全** — Kimi 只能读取文件，不能执行命令、写文件或修改任何东西。敏感文件（.env、凭证、密钥）在系统提示层面被明确禁止
-4. **基于证据的回复** — 每次咨询都会返回 Kimi 实际读取了哪些文件，你可以验证分析是否基于真实代码而非幻觉
+3. **只读安全** — Kimi 可以读取文件和访问网络，但不能执行命令、写文件或修改任何东西。敏感文件（.env、凭证、密钥）在系统提示层面被明确禁止
+4. **基于证据的回复** — 每次咨询都会返回 Kimi 实际读取了哪些文件、执行了哪些网络搜索，你可以验证分析是否基于真实代码和最新信息而非幻觉
 
 ## 设计思路
 
@@ -26,7 +26,7 @@ Kimi MCP Server 是一个 MCP（Model Context Protocol）桥接服务，让 Clau
 核心设计原则：
 
 - **结构化优于自由文本** — 每个角色都有定义好的上下文 Schema。不允许"看看这段代码"这种模糊请求——你必须明确你在问什么、已经尝试了什么、有什么约束。这迫使调用方（Claude）在咨询前组织好自己的思路。
-- **只读是设计决策** — Kimi 代理只配置了 `ReadFile`、`Glob`、`Grep` 三个工具。没有写、没有执行、没有网络。这在代理配置和系统提示两个层面同时强制执行。
+- **只读是设计决策** — Kimi 代理配置了 `ReadFile`、`Glob`、`Grep`（代码）和 `SearchWeb`、`FetchURL`（网络）五个工具。没有写、没有执行。这在代理配置和系统提示两个层面同时强制执行。
 - **透明的证据链** — 响应中包含 `evidence`（Kimi 读取的文件列表和工具调用轨迹）和 `parse_ok`（结构化输出是否解析成功）。如果 `parse_ok` 为 false，你就知道出了问题。
 - **安全失败优于静默失败** — 可重试错误（退出码 75）被标记为可重试。解析失败会返回原始响应预览以便调用方仍能提取有价值信息。`incomplete_trace` 标志在工具调用/结果对缺失时发出警告。
 
@@ -39,15 +39,16 @@ Kimi MCP Server 是一个 MCP（Model Context Protocol）桥接服务，让 Clau
 └─────────────┘                    └──────────────────┘              └──────────┘
                                           │                               │
                                    ┌──────┴──────┐                 ┌─────┴──────┐
-                                   │ 组件：      │                 │ 只能：     │
+                                   │ 组件：      │                 │ 可以：     │
                                    │• server.ts  │                 │• 读取文件  │
                                    │• kimi-client│                 │• 搜索文件  │
                                    │• prompt-    │                 │• 搜索内容  │
-                                   │  builder    │                 │            │
-                                   │• response-  │                 │ 不能：     │
-                                   │  parser     │                 │• 写入      │
-                                   └─────────────┘                 │• 执行      │
-                                                                   │• 联网      │
+                                   │  builder    │                 │• 网络搜索  │
+                                   │• response-  │                 │• 抓取网页  │
+                                   │  parser     │                 │            │
+                                   └─────────────┘                 │ 不能：     │
+                                                                   │• 写入      │
+                                                                   │• 执行      │
                                                                    └────────────┘
 ```
 
@@ -57,7 +58,7 @@ Kimi MCP Server 是一个 MCP（Model Context Protocol）桥接服务，让 Clau
 2. `server.ts` 使用角色专属的 Zod Schema 验证输入
 3. `prompt-builder.ts` 组装角色定制的提示词和格式化的上下文
 4. `kimi-client.ts` 启动 Kimi CLI 子进程，通过 stdin 发送提示词，收集 stream-json 输出
-5. `response-parser.ts` 解析 stream-json，提取工具调用轨迹（文件读取记录），验证最终 JSON 响应
+5. `response-parser.ts` 解析 stream-json，提取工具调用轨迹（文件读取和网络搜索记录），验证最终 JSON 响应
 6. 结构化的 `ConsultResult` 返回给 Claude Code
 
 **模块职责：**
@@ -180,7 +181,7 @@ Claude 会以 `judge` 角色调用，提供结构化的方案描述（含优缺�
 
 关键字段说明：
 - `parse_ok` — Kimi 的输出是否成功解析为预期的 JSON Schema
-- `evidence` — Kimi 实际读取了哪些文件（验证分析是否有据可依）
+- `evidence` — Kimi 实际读取了哪些文件、执行了哪些网络搜索（验证分析是否有据可依）
 - `incomplete_trace` — 如果为 true，表示某些工具调用缺少结果（可能是超时或错误）
 
 ## 项目结构
@@ -193,7 +194,7 @@ kimi-mcp-server/
 │   ├── prompt-builder.ts     # 角色模板和上下文格式化
 │   └── response-parser.ts    # Stream-JSON 解析、工具轨迹提取
 ├── config/
-│   ├── readonly-consultant.yaml  # Kimi 代理配置（仅只读工具）
+│   ├── readonly-consultant.yaml  # Kimi 代理配置（只读 + 联网工具）
 │   ├── system-prompt.md          # Kimi 系统提示（安全规则）
 │   └── empty-mcp.json            # 空 MCP 配置（隔离 Kimi 运行）
 ├── package.json

@@ -13,7 +13,7 @@ const autoEnabled = process.env.KIMI_BRIDGE_AUTO_ENABLED === "1";
 
 // --- Server instructions ---
 
-const AUTO_TRIGGER_INSTRUCTIONS = `Kimi Bridge is a structured read-only consultant bridge. Kimi can only read code files — it cannot execute commands or modify files. working_directory must be an absolute path.
+const AUTO_TRIGGER_INSTRUCTIONS = `Kimi Bridge is a structured read-only consultant bridge. Kimi can read code files and search the web for additional context — it cannot execute commands or modify files. working_directory must be an absolute path.
 
 You should PROACTIVELY call consult_kimi in these scenarios:
 1. Design work involving multi-component interactions or technology choices → use "architect" role
@@ -25,7 +25,7 @@ Do NOT call consult_kimi for: simple edits, low-risk tasks, documentation lookup
 
 After each call: check parse_ok, review evidence and key_risks, report key findings and disagreements to the user.`;
 
-const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is available for code consultation. Only call consult_kimi when the user explicitly asks for it (e.g., "ask Kimi", "get a second opinion", "let Kimi review this").`;
+const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is available for code consultation. Kimi can read code files and search the web. Only call consult_kimi when the user explicitly asks for it (e.g., "ask Kimi", "get a second opinion", "let Kimi review this").`;
 
 const DISABLED_INSTRUCTIONS = `Kimi Bridge is installed but disabled. Set KIMI_BRIDGE_TOOL_ENABLED=1 to enable.`;
 
@@ -154,7 +154,7 @@ const server = new McpServer(
 if (toolEnabled) {
   server.tool(
     "consult_kimi",
-    `Consult Kimi (another AI model) as a structured read-only code analyst. Kimi will read project files and provide analysis from a specific role perspective. Returns structured findings including risks, assumptions, alternatives, and evidence from actual file reads.`,
+    `Consult Kimi (another AI model) as a structured read-only code analyst. Kimi will read project files and search the web for relevant context (documentation, known issues, best practices) to provide analysis from a specific role perspective. Returns structured findings including risks, assumptions, alternatives, and evidence from actual file reads and web research.`,
     {
       role: z.enum(["skeptic", "architect", "debugger", "judge"])
         .describe("Consultant role: skeptic (challenge assumptions), architect (design review), debugger (root cause analysis), judge (compare options)"),
