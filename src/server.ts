@@ -2,8 +2,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import path from "path";
+import fs from "fs";
 import { executeKimi, KimiRetryableError } from "./kimi-client.js";
-import { buildPrompt, type Role, type RoleContext } from "./prompt-builder.js";
+import { buildPrompt, CONTEXT_SCHEMAS, type Role, type RoleContext } from "./prompt-builder.js";
 import { buildConsultResult, type ConsultResult } from "./response-parser.js";
 
 // --- Opt-in switches ---
@@ -29,51 +30,6 @@ const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is available for code consultation
 
 const DISABLED_INSTRUCTIONS = `Kimi Bridge is installed but disabled. Set KIMI_BRIDGE_TOOL_ENABLED=1 to enable.`;
 
-// --- Zod schemas for tool parameters ---
-
-const SkepticContextSchema = z.object({
-  proposed_approach: z.string().describe("The approach being reviewed"),
-  goal: z.string().describe("What this approach aims to achieve"),
-  constraints: z.array(z.string()).describe("Known constraints"),
-  known_risks: z.array(z.string()).describe("Already identified risks"),
-});
-
-const ArchitectContextSchema = z.object({
-  current_design: z.string().describe("Description of the current/proposed design"),
-  requirements: z.array(z.string()).describe("Requirements the design must meet"),
-  alternatives: z.array(z.string()).describe("Alternative approaches already considered"),
-  non_goals: z.array(z.string()).describe("Things explicitly out of scope"),
-  constraints: z.array(z.string()).describe("Technical or business constraints"),
-});
-
-const DebuggerContextSchema = z.object({
-  symptoms: z.string().describe("What is going wrong"),
-  repro_steps: z.array(z.string()).describe("Steps to reproduce"),
-  observed_logs: z.string().describe("Relevant error messages or logs"),
-  expected_behavior: z.string().describe("What should happen instead"),
-  tried_approaches: z.array(z.string()).describe("Debugging steps already attempted"),
-});
-
-const JudgeOptionSchema = z.object({
-  name: z.string(),
-  description: z.string(),
-  pros: z.array(z.string()),
-  cons: z.array(z.string()),
-});
-
-const JudgeContextSchema = z.object({
-  options: z.array(JudgeOptionSchema).describe("Options to evaluate"),
-  evaluation_criteria: z.array(z.string()).describe("Criteria for evaluation"),
-  priority_weights: z.string().describe("How to weigh different criteria"),
-});
-
-// Map role to its context schema for validation
-const CONTEXT_SCHEMAS: Record<Role, z.ZodType> = {
-  skeptic: SkepticContextSchema,
-  architect: ArchitectContextSchema,
-  debugger: DebuggerContextSchema,
-  judge: JudgeContextSchema,
-};
 
 // --- Tool handler ---
 
@@ -85,10 +41,17 @@ async function consultHandler(params: {
 }): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
   const role = params.role as Role;
 
-  // Validate working_directory is absolute
+  // Validate working_directory is absolute and exists
   if (!path.isAbsolute(params.working_directory)) {
     return {
       content: [{ type: "text", text: "Error: working_directory must be an absolute path." }],
+      isError: true,
+    };
+  }
+
+  if (!fs.existsSync(params.working_directory)) {
+    return {
+      content: [{ type: "text", text: `Error: working_directory does not exist: ${params.working_directory}` }],
       isError: true,
     };
   }

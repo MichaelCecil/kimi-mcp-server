@@ -1,41 +1,56 @@
+import { z } from "zod";
+
 export type Role = "skeptic" | "architect" | "debugger" | "judge";
 
-export interface SkepticContext {
-  proposed_approach: string;
-  goal: string;
-  constraints: string[];
-  known_risks: string[];
-}
+// --- Single-source Zod schemas (TypeScript types derived via z.infer) ---
 
-export interface ArchitectContext {
-  current_design: string;
-  requirements: string[];
-  alternatives: string[];
-  non_goals: string[];
-  constraints: string[];
-}
+export const SkepticContextSchema = z.object({
+  proposed_approach: z.string().describe("The approach being reviewed"),
+  goal: z.string().describe("What this approach aims to achieve"),
+  constraints: z.array(z.string()).describe("Known constraints"),
+  known_risks: z.array(z.string()).describe("Already identified risks"),
+});
 
-export interface DebuggerContext {
-  symptoms: string;
-  repro_steps: string[];
-  observed_logs: string;
-  expected_behavior: string;
-  tried_approaches: string[];
-}
+export const ArchitectContextSchema = z.object({
+  current_design: z.string().describe("Description of the current/proposed design"),
+  requirements: z.array(z.string()).describe("Requirements the design must meet"),
+  alternatives: z.array(z.string()).describe("Alternative approaches already considered"),
+  non_goals: z.array(z.string()).describe("Things explicitly out of scope"),
+  constraints: z.array(z.string()).describe("Technical or business constraints"),
+});
 
-export interface JudgeOptionEntry {
-  name: string;
-  description: string;
-  pros: string[];
-  cons: string[];
-}
+export const DebuggerContextSchema = z.object({
+  symptoms: z.string().describe("What is going wrong"),
+  repro_steps: z.array(z.string()).describe("Steps to reproduce"),
+  observed_logs: z.string().describe("Relevant error messages or logs"),
+  expected_behavior: z.string().describe("What should happen instead"),
+  tried_approaches: z.array(z.string()).describe("Debugging steps already attempted"),
+});
 
-export interface JudgeContext {
-  options: JudgeOptionEntry[];
-  evaluation_criteria: string[];
-  priority_weights: string;
-}
+const JudgeOptionSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  pros: z.array(z.string()),
+  cons: z.array(z.string()),
+});
 
+export const JudgeContextSchema = z.object({
+  options: z.array(JudgeOptionSchema).describe("Options to evaluate"),
+  evaluation_criteria: z.array(z.string()).describe("Criteria for evaluation"),
+  priority_weights: z.string().describe("How to weigh different criteria"),
+});
+
+export const CONTEXT_SCHEMAS: Record<Role, z.ZodType> = {
+  skeptic: SkepticContextSchema,
+  architect: ArchitectContextSchema,
+  debugger: DebuggerContextSchema,
+  judge: JudgeContextSchema,
+};
+
+export type SkepticContext = z.infer<typeof SkepticContextSchema>;
+export type ArchitectContext = z.infer<typeof ArchitectContextSchema>;
+export type DebuggerContext = z.infer<typeof DebuggerContextSchema>;
+export type JudgeContext = z.infer<typeof JudgeContextSchema>;
 export type RoleContext = SkepticContext | ArchitectContext | DebuggerContext | JudgeContext;
 
 const JSON_OUTPUT_INSTRUCTION = `
