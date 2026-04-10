@@ -117,7 +117,10 @@ function extractTopLevelBraceBlocks(text: string): string[] {
       continue;
     }
 
-    if (ch === '"' && (depth > 0 || !inString)) {
+    // Only track string state inside JSON objects (depth > 0).
+    // Quotes in preamble text (depth 0) are ignored so they don't
+    // swallow subsequent braces.
+    if (ch === '"' && depth > 0) {
       inString = !inString;
       continue;
     }
@@ -125,13 +128,17 @@ function extractTopLevelBraceBlocks(text: string): string[] {
     if (inString) continue;
 
     if (ch === "{") {
-      if (depth === 0) start = i;
+      if (depth === 0) {
+        start = i;
+        inString = false; // reset string state at block boundary
+      }
       depth++;
     } else if (ch === "}") {
       depth--;
       if (depth === 0 && start !== -1) {
         blocks.push(text.slice(start, i + 1));
         start = -1;
+        inString = false;
       }
     }
   }
