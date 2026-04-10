@@ -91,6 +91,55 @@ function tryParseJson(line: string): StreamMessage | null {
   }
 }
 
+/**
+ * Find all top-level {...} blocks by tracking brace depth.
+ * Handles nested braces and skips braces inside JSON strings.
+ * Returns candidates in reverse order (last block first) since
+ * the target JSON is typically the final output.
+ */
+function extractTopLevelBraceBlocks(text: string): string[] {
+  const blocks: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escape = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+
+    if (escape) {
+      escape = false;
+      continue;
+    }
+
+    if (ch === "\\" && inString) {
+      escape = true;
+      continue;
+    }
+
+    if (ch === '"' && (depth > 0 || !inString)) {
+      inString = !inString;
+      continue;
+    }
+
+    if (inString) continue;
+
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === "}") {
+      depth--;
+      if (depth === 0 && start !== -1) {
+        blocks.push(text.slice(start, i + 1));
+        start = -1;
+      }
+    }
+  }
+
+  // Return last block first — the target JSON is usually at the end
+  return blocks.reverse();
+}
+
 function extractJson(text: string): unknown {
   // Try direct parse first
   try {
@@ -109,13 +158,12 @@ function extractJson(text: string): unknown {
     }
   }
 
-  // Try extracting first { ... } block (greedy on closing brace)
-  const braceMatch = text.match(/\{[\s\S]*\}/);
-  if (braceMatch) {
+  // Extract all top-level {...} blocks via brace-depth counting, then try each
+  for (const candidate of extractTopLevelBraceBlocks(text)) {
     try {
-      return JSON.parse(braceMatch[0]);
+      return JSON.parse(candidate);
     } catch {
-      // noop
+      // try next candidate
     }
   }
 
