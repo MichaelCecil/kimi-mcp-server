@@ -20,12 +20,17 @@ const AUTO_TRIGGER_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. C
 
 1. **Claude forms a position first.** Before calling consult_kimi, you MUST have your own proposal, hypothesis, or approach ready.
 2. **Send your position to Kimi for challenge.** Default role: "skeptic". Include your proposal in the message field. Kimi will try to find flaws, risks, and missed alternatives.
-3. **Show the discussion to the user.** After each call, display to the user:
-   - Your original position (brief)
-   - Kimi's key objections (bullet points from key_risks + response)
-   - Your adjudication: which objections you adopt vs. reject, with reasons
-4. **Follow-up round if substantive disagreement remains.** Use prior_exchange to pass structured context (not raw text). Focus only on unresolved points.
-5. **Present final decision.** End with: adopted points, rejected points, unresolved disagreements (if any), and your final recommendation.
+3. **Show Kimi's ORIGINAL response to the user (MANDATORY — do NOT paraphrase).** After each call, display in this exact order:
+   a. **"Claude's position:"** — your original proposal (1-2 sentences)
+   b. **"Kimi's response:"** — quote the "response" field IN FULL, verbatim. Do not summarize, paraphrase, or cherry-pick. The user must see exactly what Kimi said.
+   c. **"Kimi's key risks:"** — list every item from the "key_risks" array as-is
+   d. **"Kimi's evidence:"** — briefly note which files Kimi read and what web searches it performed (from the "evidence" array)
+4. **State your adjudication AFTER showing Kimi's full response.** For each of Kimi's "key_risks" and major arguments in the response:
+   - Clearly mark: adopt or reject
+   - Give your reason (1 sentence each)
+   This must be visually separate from Kimi's response so the user can see the raw input vs. Claude's judgment.
+5. **Follow-up round if substantive disagreement remains.** Use prior_exchange to pass structured context (not raw text). Focus only on unresolved points.
+6. **Present final decision.** End with: adopted points, rejected points, unresolved disagreements (if any), and your final recommendation.
 
 ## Stop Conditions (MANDATORY)
 - Maximum 2 rounds of challenge. After round 2, converge.
@@ -46,7 +51,7 @@ When making a follow-up call (round 2+), pass prior_exchange with structured con
 { round, claude_position, kimi_objections, claude_response, unresolved_disagreements }
 This keeps Kimi focused on unresolved points without prompt bloat.`;
 
-const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. Claude leads with a position, Kimi challenges it. Only call consult_kimi when the user explicitly asks (e.g., "ask Kimi", "get a second opinion", "let Kimi review this"). When called: show Kimi's key objections, state which you adopt/reject, and present your final decision. Use prior_exchange for follow-up rounds (max 2).`;
+const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. Claude leads with a position, Kimi challenges it. Only call consult_kimi when the user explicitly asks (e.g., "ask Kimi", "get a second opinion", "let Kimi review this"). When called: show Kimi's response field IN FULL verbatim (do NOT paraphrase), list all key_risks as-is, note evidence sources, THEN state your adjudication (adopt/reject each point with reason), and present your final decision. Use prior_exchange for follow-up rounds (max 2).`;
 
 const DISABLED_INSTRUCTIONS = `Kimi Bridge is installed but disabled. Set KIMI_BRIDGE_TOOL_ENABLED=1 to enable.`;
 
