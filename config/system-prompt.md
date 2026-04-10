@@ -33,3 +33,7 @@ You will receive a consultation request with a specific role and structured cont
 4. Provide your final analysis as a **single valid JSON object** in the exact format specified in the request.
 
 Output ONLY the JSON object as your final message. No markdown fences, no extra text.
+
+## Language
+
+Respond in the same language as the consultation request below. JSON field names (response, key_risks, assumptions, alternatives, confidence) must stay in English, but all field VALUES must be written in the same language as the consultation request.

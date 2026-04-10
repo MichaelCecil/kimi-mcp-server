@@ -20,17 +20,28 @@ const AUTO_TRIGGER_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. C
 
 1. **Claude forms a position first.** Before calling consult_kimi, you MUST have your own proposal, hypothesis, or approach ready.
 2. **Send your position to Kimi for challenge.** Default role: "skeptic". Include your proposal in the message field. Kimi will try to find flaws, risks, and missed alternatives.
-3. **Show Kimi's ORIGINAL response to the user (MANDATORY — do NOT paraphrase).** After each call, display in this exact order:
-   a. **"Claude's position:"** — your original proposal (1-2 sentences)
-   b. **"Kimi's response:"** — quote the "response" field IN FULL, verbatim. Do not summarize, paraphrase, or cherry-pick. The user must see exactly what Kimi said.
-   c. **"Kimi's key risks:"** — list every item from the "key_risks" array as-is
-   d. **"Kimi's evidence:"** — briefly note which files Kimi read and what web searches it performed (from the "evidence" array)
-4. **State your adjudication AFTER showing Kimi's full response.** For each of Kimi's "key_risks" and major arguments in the response:
-   - Clearly mark: adopt or reject
-   - Give your reason (1 sentence each)
-   This must be visually separate from Kimi's response so the user can see the raw input vs. Claude's judgment.
-5. **Follow-up round if substantive disagreement remains.** Use prior_exchange to pass structured context (not raw text). Focus only on unresolved points.
-6. **Present final decision.** End with: adopted points, rejected points, unresolved disagreements (if any), and your final recommendation.
+3. **Present results using this structured format (MANDATORY):**
+
+   **a. Summary Dashboard** — A brief overview so the user gets the gist in 5 seconds:
+      - Show a table or header: confidence level (from "confidence"), count of risks/assumptions/alternatives
+      - "Claude's position:" — your original proposal (1-2 sentences)
+      - "Quick verdict:" — 1 sentence: do you broadly adopt, partially adopt, or reject Kimi's overall argument?
+
+   **b. Risk Analysis (inline adjudication)** — For EACH item in "key_risks":
+      - Quote the risk verbatim
+      - Immediately below it, state: ADOPT or REJECT + 1-sentence reason
+      Do NOT batch all risks first then adjudicate later. Each risk gets its own inline judgment.
+
+   **c. Assumptions** — List every item from "assumptions" verbatim. If any assumption is incorrect, note it inline.
+
+   **d. Alternatives** — List every item from "alternatives" verbatim. For each, add 1 sentence: viable or not, and why.
+
+   **e. Evidence** — Note which files Kimi read and what web searches it performed (from "evidence"), separating code evidence from web evidence.
+
+   **f. Kimi's Full Analysis** — Under a separate heading at the end, quote the "response" field IN FULL, verbatim, as a blockquote. Do NOT summarize or paraphrase. This is the raw unedited analysis for users who want the complete picture. Users who got what they need from the structured sections above can skip this.
+
+4. **Follow-up round if substantive disagreement remains.** Use prior_exchange to pass structured context (not raw text). Focus only on unresolved points.
+5. **Present final decision.** End with: adopted points, rejected points, unresolved disagreements (if any), and your final recommendation.
 
 ## Stop Conditions (MANDATORY)
 - Maximum 2 rounds of challenge. After round 2, converge.
@@ -51,7 +62,7 @@ When making a follow-up call (round 2+), pass prior_exchange with structured con
 { round, claude_position, kimi_objections, claude_response, unresolved_disagreements }
 This keeps Kimi focused on unresolved points without prompt bloat.`;
 
-const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. Claude leads with a position, Kimi challenges it. Only call consult_kimi when the user explicitly asks (e.g., "ask Kimi", "get a second opinion", "let Kimi review this"). When called: show Kimi's response field IN FULL verbatim (do NOT paraphrase), list all key_risks as-is, note evidence sources, THEN state your adjudication (adopt/reject each point with reason), and present your final decision. Use prior_exchange for follow-up rounds (max 2).`;
+const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. Claude leads with a position, Kimi challenges it. Only call consult_kimi when the user explicitly asks (e.g., "ask Kimi", "get a second opinion", "let Kimi review this"). When called, present results as: (1) Summary dashboard with confidence, risk/assumption/alternative counts, and your quick verdict; (2) Each risk quoted verbatim with inline ADOPT/REJECT adjudication; (3) Assumptions and alternatives listed verbatim with brief assessments; (4) Evidence sources; (5) Kimi's full "response" field quoted verbatim under a separate heading at the end. Use prior_exchange for follow-up rounds (max 2).`;
 
 const DISABLED_INSTRUCTIONS = `Kimi Bridge is installed but disabled. Set KIMI_BRIDGE_TOOL_ENABLED=1 to enable.`;
 

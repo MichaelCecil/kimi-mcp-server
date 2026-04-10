@@ -65,6 +65,14 @@ export const PriorExchangeSchema = z.object({
 
 export type PriorExchange = z.infer<typeof PriorExchangeSchema>;
 
+const LANGUAGE_INSTRUCTION = (() => {
+  const forcedLang = process.env.KIMI_BRIDGE_LANG;
+  if (forcedLang) {
+    return `Write ALL field values in ${forcedLang}. JSON field names stay in English.`;
+  }
+  return `Write all field values in the SAME LANGUAGE as the "Consultation Request" section below. JSON field names stay in English.`;
+})();
+
 const JSON_OUTPUT_INSTRUCTION = `
 After your analysis, output a single valid JSON object with exactly these fields:
 {
@@ -74,7 +82,8 @@ After your analysis, output a single valid JSON object with exactly these fields
   "alternatives": ["alternative approach"],
   "confidence": "high|medium|low: one sentence reason"
 }
-Output ONLY the JSON object as your final message. No markdown fences, no extra text.`;
+Output ONLY the JSON object as your final message. No markdown fences, no extra text.
+${LANGUAGE_INSTRUCTION}`;
 
 const ROLE_TEMPLATES: Record<Role, string> = {
   skeptic: `You are a critical reviewer. Your job is to find flaws, challenge assumptions, and identify risks in the proposed approach. Do NOT agree with the approach by default — actively look for weaknesses, edge cases, and hidden assumptions.
