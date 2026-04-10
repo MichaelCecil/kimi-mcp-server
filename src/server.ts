@@ -4,7 +4,7 @@ import { z } from "zod";
 import path from "path";
 import fs from "fs";
 import { executeKimi, KimiRetryableError } from "./kimi-client.js";
-import { buildPrompt, CONTEXT_SCHEMAS, type Role, type RoleContext } from "./prompt-builder.js";
+import { buildPrompt, CONTEXT_SCHEMAS, PriorExchangeSchema, type Role, type RoleContext, type PriorExchange } from "./prompt-builder.js";
 import { buildConsultResult, type ConsultResult } from "./response-parser.js";
 
 // --- Opt-in switches ---
@@ -14,19 +14,39 @@ const autoEnabled = process.env.KIMI_BRIDGE_AUTO_ENABLED === "1";
 
 // --- Server instructions ---
 
-const AUTO_TRIGGER_INSTRUCTIONS = `Kimi Bridge is a structured read-only consultant bridge. Kimi can read code files and search the web for additional context — it cannot execute commands or modify files. working_directory must be an absolute path.
+const AUTO_TRIGGER_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. Claude leads, Kimi challenges. Kimi can read code files and search the web — it cannot execute commands or modify files. working_directory must be an absolute path.
 
-You should PROACTIVELY call consult_kimi in these scenarios:
-1. Design work involving multi-component interactions or technology choices → use "architect" role
-2. Bug investigation after 2+ failed attempts → use "debugger" role
-3. Choosing between 2+ viable approaches → use "judge" role
-4. Before major architectural changes or data migrations → use "skeptic" role
+## Core Protocol: Claude-Led Challenge Loop
 
-Do NOT call consult_kimi for: simple edits, low-risk tasks, documentation lookups.
+1. **Claude forms a position first.** Before calling consult_kimi, you MUST have your own proposal, hypothesis, or approach ready.
+2. **Send your position to Kimi for challenge.** Default role: "skeptic". Include your proposal in the message field. Kimi will try to find flaws, risks, and missed alternatives.
+3. **Show the discussion to the user.** After each call, display to the user:
+   - Your original position (brief)
+   - Kimi's key objections (bullet points from key_risks + response)
+   - Your adjudication: which objections you adopt vs. reject, with reasons
+4. **Follow-up round if substantive disagreement remains.** Use prior_exchange to pass structured context (not raw text). Focus only on unresolved points.
+5. **Present final decision.** End with: adopted points, rejected points, unresolved disagreements (if any), and your final recommendation.
 
-After each call: check parse_ok, review evidence and key_risks, report key findings and disagreements to the user.`;
+## Stop Conditions (MANDATORY)
+- Maximum 2 rounds of challenge. After round 2, converge.
+- Stop early if Kimi raises no new high-value objections in a round.
+- Stop early if you and Kimi have converged to agreement.
 
-const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is available for code consultation. Kimi can read code files and search the web. Only call consult_kimi when the user explicitly asks for it (e.g., "ask Kimi", "get a second opinion", "let Kimi review this").`;
+## When to Trigger
+Proactively call consult_kimi when you have formed a position AND:
+- The decision is high-risk or hard to reverse → "skeptic" (default)
+- You are debugging and have a root-cause hypothesis after 2+ failed attempts → "debugger" to challenge your hypothesis
+- You and the user have 2+ viable approaches and need comparison → "judge"
+- You have NOT yet formed a defensible proposal and need external design input → "architect" (use sparingly)
+
+Do NOT call consult_kimi for: simple edits, low-risk changes, documentation lookups, or when you have high confidence and the change is easily reversible.
+
+## prior_exchange Field
+When making a follow-up call (round 2+), pass prior_exchange with structured context:
+{ round, claude_position, kimi_objections, claude_response, unresolved_disagreements }
+This keeps Kimi focused on unresolved points without prompt bloat.`;
+
+const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. Claude leads with a position, Kimi challenges it. Only call consult_kimi when the user explicitly asks (e.g., "ask Kimi", "get a second opinion", "let Kimi review this"). When called: show Kimi's key objections, state which you adopt/reject, and present your final decision. Use prior_exchange for follow-up rounds (max 2).`;
 
 const DISABLED_INSTRUCTIONS = `Kimi Bridge is installed but disabled. Set KIMI_BRIDGE_TOOL_ENABLED=1 to enable.`;
 
@@ -38,6 +58,7 @@ async function consultHandler(params: {
   message: string;
   context: Record<string, unknown>;
   working_directory: string;
+  prior_exchange?: Record<string, unknown>;
 }): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
   const role = params.role as Role;
 
@@ -69,8 +90,24 @@ async function consultHandler(params: {
     };
   }
 
+  // Validate prior_exchange if provided
+  let priorExchange: PriorExchange | undefined;
+  if (params.prior_exchange) {
+    const priorResult = PriorExchangeSchema.safeParse(params.prior_exchange);
+    if (!priorResult.success) {
+      return {
+        content: [{
+          type: "text",
+          text: `Error: Invalid prior_exchange. ${priorResult.error.message}`,
+        }],
+        isError: true,
+      };
+    }
+    priorExchange = priorResult.data;
+  }
+
   // Build the prompt
-  const prompt = buildPrompt(role, params.message, contextResult.data as RoleContext);
+  const prompt = buildPrompt(role, params.message, contextResult.data as RoleContext, priorExchange);
 
   // Execute Kimi
   let result: ConsultResult;
@@ -117,16 +154,18 @@ const server = new McpServer(
 if (toolEnabled) {
   server.tool(
     "consult_kimi",
-    `Consult Kimi (another AI model) as a structured read-only code analyst. Kimi will read project files and search the web for relevant context (documentation, known issues, best practices) to provide analysis from a specific role perspective. Returns structured findings including risks, assumptions, alternatives, and evidence from actual file reads and web research.`,
+    `Challenge-loop consultation with Kimi. Claude leads with a position; Kimi challenges it. Default flow: Claude forms proposal → sends to Kimi as skeptic → shows objections to user → adjudicates. Use prior_exchange for follow-up rounds (max 2 rounds). Returns structured findings including risks, assumptions, alternatives, and evidence from actual file reads and web research.`,
     {
       role: z.enum(["skeptic", "architect", "debugger", "judge"])
-        .describe("Consultant role: skeptic (challenge assumptions), architect (design review), debugger (root cause analysis), judge (compare options)"),
+        .describe("Consultant role. skeptic (default, challenge Claude's proposal), architect (external design input when Claude lacks a proposal), debugger (challenge root-cause hypothesis), judge (compare 2+ approaches)"),
       message: z.string()
-        .describe("Your consultation question or request"),
+        .describe("Claude's proposal/position to be challenged, or consultation question"),
       context: z.record(z.unknown())
         .describe("Role-specific structured context. skeptic: {proposed_approach, goal, constraints[], known_risks[]}. architect: {current_design, requirements[], alternatives[], non_goals[], constraints[]}. debugger: {symptoms, repro_steps[], observed_logs, expected_behavior, tried_approaches[]}. judge: {options[{name, description, pros[], cons[]}], evaluation_criteria[], priority_weights}"),
       working_directory: z.string()
         .describe("Absolute path to the project directory for Kimi to analyze"),
+      prior_exchange: z.record(z.unknown()).optional()
+        .describe("Structured context from previous round. {round: number, claude_position: string, kimi_objections: string[], claude_response?: string, unresolved_disagreements: string[]}. Required for round 2+."),
     },
     consultHandler
   );

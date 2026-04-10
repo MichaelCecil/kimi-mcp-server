@@ -53,6 +53,18 @@ export type DebuggerContext = z.infer<typeof DebuggerContextSchema>;
 export type JudgeContext = z.infer<typeof JudgeContextSchema>;
 export type RoleContext = SkepticContext | ArchitectContext | DebuggerContext | JudgeContext;
 
+// --- Prior exchange for multi-round challenge loop ---
+
+export const PriorExchangeSchema = z.object({
+  round: z.number().describe("Current discussion round (1-based)"),
+  claude_position: z.string().describe("Claude's current position or proposal"),
+  kimi_objections: z.array(z.string()).describe("Kimi's objections from previous round"),
+  claude_response: z.string().optional().describe("Claude's response to Kimi's objections"),
+  unresolved_disagreements: z.array(z.string()).describe("Points still in dispute"),
+});
+
+export type PriorExchange = z.infer<typeof PriorExchangeSchema>;
+
 const JSON_OUTPUT_INSTRUCTION = `
 After your analysis, output a single valid JSON object with exactly these fields:
 {
@@ -161,11 +173,35 @@ const CONTEXT_FORMATTERS: Record<Role, (ctx: any) => string> = {
   judge: formatJudgeContext,
 };
 
-export function buildPrompt(role: Role, message: string, context: RoleContext): string {
+function formatPriorExchange(prior: PriorExchange): string {
+  let block = `## Prior Discussion (Round ${prior.round})
+
+### Claude's Position
+${prior.claude_position}
+
+### Your Previous Objections
+${prior.kimi_objections.map(o => `- ${o}`).join("\n")}`;
+
+  if (prior.claude_response) {
+    block += `\n\n### Claude's Response to Your Objections
+${prior.claude_response}`;
+  }
+
+  if (prior.unresolved_disagreements.length > 0) {
+    block += `\n\n### Unresolved Disagreements
+${prior.unresolved_disagreements.map(d => `- ${d}`).join("\n")}`;
+  }
+
+  block += `\n\nFocus your analysis on the unresolved disagreements. Provide NEW evidence or arguments — do not repeat previous objections unless you have stronger support.`;
+
+  return block;
+}
+
+export function buildPrompt(role: Role, message: string, context: RoleContext, priorExchange?: PriorExchange): string {
   const roleTemplate = ROLE_TEMPLATES[role];
   const contextBlock = CONTEXT_FORMATTERS[role](context);
 
-  return `${roleTemplate}
+  let prompt = `${roleTemplate}
 
 ---
 ## Context
@@ -174,4 +210,11 @@ ${contextBlock}
 ---
 ## Consultation Request
 ${message}`;
+
+  if (priorExchange) {
+    prompt += `\n\n---
+${formatPriorExchange(priorExchange)}`;
+  }
+
+  return prompt;
 }
