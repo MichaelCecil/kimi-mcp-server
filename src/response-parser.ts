@@ -227,7 +227,7 @@ export function parseStreamJson(raw: string): KimiRawOutput {
         tool: call.name,
         tool_call_id: callId,
         args: call.args,
-        summary: truncate(result, 200),
+        summary: truncate(result, 800),
       });
     } else {
       incomplete_trace = true;
