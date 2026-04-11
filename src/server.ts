@@ -6,6 +6,7 @@ import fs from "fs";
 import { executeKimi, KimiRetryableError } from "./kimi-client.js";
 import { buildPrompt, CONTEXT_SCHEMAS, PriorExchangeSchema, type Role, type RoleContext, type PriorExchange } from "./prompt-builder.js";
 import { buildConsultResult, type ConsultResult } from "./response-parser.js";
+import { findOversizedArrays, validatePriorExchangeSize } from "./validation.js";
 
 // --- Opt-in switches ---
 
@@ -120,14 +121,10 @@ async function consultHandler(params: {
     };
   }
 
-  // Validate context array sizes — prevent excessive token consumption
+  // Validate context array sizes recursively — catches nested arrays
+  // like judge.options[].pros/cons that would otherwise bypass top-level checks
   const MAX_ARRAY_ITEMS = 20;
-  const oversizedArrays: string[] = [];
-  for (const [key, value] of Object.entries(contextResult.data as Record<string, unknown>)) {
-    if (Array.isArray(value) && value.length > MAX_ARRAY_ITEMS) {
-      oversizedArrays.push(`${key} (${value.length} items)`);
-    }
-  }
+  const oversizedArrays = findOversizedArrays(contextResult.data, MAX_ARRAY_ITEMS);
   if (oversizedArrays.length > 0) {
     return {
       content: [{
@@ -151,6 +148,16 @@ async function consultHandler(params: {
         isError: true,
       };
     }
+
+    // Per-field size limits on prior_exchange (prevents multi-round accumulation attacks)
+    const sizeError = validatePriorExchangeSize(priorResult.data);
+    if (sizeError) {
+      return {
+        content: [{ type: "text", text: `Error: ${sizeError}` }],
+        isError: true,
+      };
+    }
+
     priorExchange = priorResult.data;
   }
 
