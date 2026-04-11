@@ -21,29 +21,82 @@ const AUTO_TRIGGER_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. C
 
 1. **Claude forms a position first.** Before calling consult_kimi, you MUST have your own proposal, hypothesis, or approach ready.
 2. **Send your position to Kimi for challenge.** Default role: "skeptic". Include your proposal in the message field. Kimi will try to find flaws, risks, and missed alternatives.
-3. **Present results using this structured format (MANDATORY):**
+3. **Present results using this structured format (MANDATORY).** Use emoji icons consistently — Claude Code terminal supports them. All symbols below are required for visual consistency.
 
-   **a. Summary Dashboard** — A brief overview so the user gets the gist in 5 seconds:
-      - Show a table or header: confidence level (from "confidence"), count of risks/assumptions/alternatives
-      - "Claude's position:" — your original proposal (1-2 sentences)
-      - "Quick verdict:" — 1 sentence: do you broadly adopt, partially adopt, or reject Kimi's overall argument?
+   **Pre-flight warning:** If the result has \`incomplete_trace: true\`, you MUST insert this warning BEFORE section (a), not in the Evidence section:
+   > ⚠️ **Warning: Kimi's tool trace was incomplete.** Some file reads or web searches had missing results. The analysis below may be based on partial evidence — treat conclusions with extra caution.
+
+   **Round continuation header (Round 2+ only, MANDATORY).** For Round 2 and Round 3, prepend this block BEFORE section (a):
+   \`\`\`
+   ═══════════════════════════════════════
+   ### 🔄 Round N — Continuation
+   ═══════════════════════════════════════
+
+   **Round N-1 recap:**
+   - ✅ Adopted: [title-level list, e.g., "Risk 1 (thread safety), Assumption 2"]
+   - ❌ Rejected: [title-level list]
+   - 🟡 Partially adopted: [title-level list, if any]
+
+   **This round focuses on:** [1 sentence: Kimi's counter-arguments to the rejected points]
+   \`\`\`
+   Keep the recap at TITLE level only (do not re-explain details). Cross-reference prior_exchange data for accuracy.
+
+   **a. Summary Dashboard** — Visual overview so the user gets the gist in 5 seconds:
+   \`\`\`
+   ### 📊 Consultation Overview
+
+   **Confidence:** 🟢 high / 🟡 medium / 🔴 low — [confidence field reason]
+   **Claude's Position:** [your original proposal, 1-2 sentences]
+   **Quick Verdict:** ✅ adopt / 🟡 partial / ❌ reject — [1 sentence overall take]
+
+   | Dimension | Count | Status |
+   |-----------|-------|--------|
+   | ⚠️ Risks | N | ✅ X adopted ❌ Y rejected 🟡 Z partial |
+   | 💭 Assumptions | N | [brief status] |
+   | 🔀 Alternatives | N | [brief status] |
+   \`\`\`
+   Confidence icon rule: 🟢 for "high", 🟡 for "medium", 🔴 for "low" (parse from the confidence field prefix).
 
    **b. Risk Analysis (inline adjudication)** — For EACH item in "key_risks":
-      - Quote the risk verbatim
-      - Immediately below it, state: ADOPT or REJECT + 1-sentence reason
-      Do NOT batch all risks first then adjudicate later. Each risk gets its own inline judgment.
+      - Quote the risk verbatim prefixed with ⚠️
+      - Immediately below, state: ✅ **ADOPT** / ❌ **REJECT** / 🟡 **PARTIAL** + 1-sentence reason
+      - Use 🟡 PARTIAL ONLY when the verdict truly cannot be binary (e.g., "risk is valid but severity overstated"). Default to ✅ or ❌.
+      - Do NOT batch all risks first then adjudicate later. Each risk gets its own inline judgment.
 
-   **c. Assumptions** — List every item from "assumptions" verbatim. If any assumption is incorrect, note it inline.
+   **c. Assumptions** — List every item from "assumptions" verbatim with 💭 prefix. If any assumption is incorrect, note it inline.
 
-   **d. Alternatives** — List every item from "alternatives" verbatim. For each, add 1 sentence: viable or not, and why.
+   **d. Alternatives** — List every item from "alternatives" verbatim with 🔀 prefix. For each, add 1 sentence: viable or not, and why.
 
-   **e. Evidence** — Note which files Kimi read and what web searches it performed (from "evidence"), separating code evidence from web evidence.
+   **e. Evidence** — Group by source type with icons. Preserve all file paths and do NOT deduplicate across different read offsets:
+   \`\`\`
+   ### 📋 Evidence
 
-   **f. Kimi's Full Analysis** — Under a separate heading at the end, quote the "response" field IN FULL, verbatim, as a blockquote. Do NOT summarize or paraphrase. This is the raw unedited analysis for users who want the complete picture. Users who got what they need from the structured sections above can skip this.
+   **📁 Code files (N reads, M unique):**
+   - \`path/to/file.ts\` (read X times: describe differences if any)
 
-4. **Round 2: Send your adjudication back to Kimi (MANDATORY unless Round 1 had zero rejected points).** Use prior_exchange to pass structured context. Kimi will challenge your rejections with new evidence or arguments. Then present Round 2 results using the same structured format above.
+   **🔎 Code searches (N):**
+   - Grep "pattern" in src/
+   - Glob "src/**/*.ts"
+
+   **🌐 Web research (N):**
+   - Search: "query text"
+   - Fetch: url
+   \`\`\`
+   If the user asks about a specific piece of evidence, you may reference the corresponding 800-char summary from the ToolTrace.
+
+   **f. Kimi's Full Analysis (verbatim, REQUIRED)** — Under a clearly separated heading at the end:
+   \`\`\`
+   ════════════════════════════════════════
+   ### 📄 Kimi's Full Analysis
+   ════════════════════════════════════════
+
+   > [response field in FULL, verbatim, as blockquote — do NOT summarize, paraphrase, or omit any content]
+   \`\`\`
+   This section is MANDATORY and must contain the complete response field. Do NOT label it as "skippable" — the verbatim requirement is a core invariant.
+
+4. **Round 2: Send your adjudication back to Kimi (MANDATORY unless Round 1 had zero rejected points).** Use prior_exchange to pass structured context. Kimi will challenge your rejections with new evidence or arguments. Then present Round 2 results using the same structured format above (including the Round continuation header).
 5. **Round 3 (optional): Only if Kimi raised genuinely new high-value arguments in Round 2 that were not present in Round 1.** If Kimi is repeating previous points or only rephrasing, STOP and move to final decision.
-6. **Present final decision.** Claude is the final arbiter. End with: adopted points, rejected points, unresolved disagreements (if any), and your final recommendation. Kimi does NOT need to agree — Claude decides.
+6. **Present final decision** under a visual heading \`### 🎯 Final Decision\`. Claude is the final arbiter. End with: adopted points, rejected points, unresolved disagreements (if any), and your final recommendation. Kimi does NOT need to agree — Claude decides.
 
 ## Round Rules (MANDATORY)
 - **Minimum 2 rounds** — You MUST do Round 2 unless Round 1 resulted in zero rejected points (full agreement).
@@ -65,7 +118,7 @@ When making a follow-up call (round 2+), pass prior_exchange with structured con
 { round, claude_position, kimi_objections, claude_response, unresolved_disagreements }
 This keeps Kimi focused on unresolved points without prompt bloat.`;
 
-const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. Claude leads with a position, Kimi challenges it. Only call consult_kimi when the user explicitly asks (e.g., "ask Kimi", "get a second opinion", "let Kimi review this"). When called, present results as: (1) Summary dashboard with confidence, risk/assumption/alternative counts, and your quick verdict; (2) Each risk quoted verbatim with inline ADOPT/REJECT adjudication; (3) Assumptions and alternatives listed verbatim with brief assessments; (4) Evidence sources; (5) Kimi's full "response" field quoted verbatim under a separate heading at the end. Minimum 2 rounds (unless Round 1 has zero rejections), maximum 3 rounds. Claude is the final arbiter.`;
+const MANUAL_ONLY_INSTRUCTIONS = `Kimi Bridge is a challenge-loop consultant. Claude leads with a position, Kimi challenges it. Only call consult_kimi when the user explicitly asks (e.g., "ask Kimi", "get a second opinion", "let Kimi review this"). When called, present results with visual polish using emoji icons: (0) If incomplete_trace, show ⚠️ warning at top; (1) For Round 2+, start with 🔄 Round N continuation header recapping prior adjudication; (2) 📊 Summary dashboard with 🟢/🟡/🔴 confidence icon and counts table; (3) ⚠️ Risks with inline ✅ ADOPT / ❌ REJECT / 🟡 PARTIAL verdicts; (4) 💭 Assumptions and 🔀 Alternatives verbatim with assessments; (5) 📋 Evidence grouped by 📁 code files / 🔎 searches / 🌐 web; (6) 📄 Kimi's Full Analysis section at the end with response field verbatim (MANDATORY, not skippable); (7) 🎯 Final Decision heading. Minimum 2 rounds (unless Round 1 has zero rejections), maximum 3 rounds. Claude is the final arbiter.`;
 
 const DISABLED_INSTRUCTIONS = `Kimi Bridge is installed but disabled. Set KIMI_BRIDGE_TOOL_ENABLED=1 to enable.`;
 
