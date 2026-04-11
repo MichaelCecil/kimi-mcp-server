@@ -113,6 +113,17 @@ Proactively call consult_kimi when you have formed a position AND:
 
 Do NOT call consult_kimi for: simple edits, low-risk changes, documentation lookups, or when you have high confidence and the change is easily reversible.
 
+## Plan Mode (MANDATORY)
+Plan mode does NOT exempt you from challenge-loop triggering. consult_kimi is a read-only operation (Kimi cannot write files or execute commands) and is fully permitted in plan mode. Plan mode is in fact the MOST common scenario for design decisions — exactly when the challenge loop is most valuable.
+
+If your planning task matches any trigger condition above (design decisions, multi-component architecture, technology choices, major refactors, data migrations), you MUST:
+1. Form your own plan first (draft it in the plan file)
+2. Run the challenge loop BEFORE calling ExitPlanMode — not after user approval
+3. Update the plan file with the Kimi-refined approach
+4. Only then call ExitPlanMode
+
+Do NOT defer the challenge loop to "after approval" — by then the user has committed to the plan and will view changes as friction.
+
 ## prior_exchange Field
 When making a follow-up call (round 2+), pass prior_exchange with structured context:
 { round, claude_position, kimi_objections, claude_response, unresolved_disagreements }
