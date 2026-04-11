@@ -175,12 +175,18 @@ ${ctx.evaluation_criteria.map(c => `- ${c}`).join("\n")}
 ${ctx.priority_weights}`;
 }
 
-const CONTEXT_FORMATTERS: Record<Role, (ctx: any) => string> = {
-  skeptic: formatSkepticContext,
-  architect: formatArchitectContext,
-  debugger: formatDebuggerContext,
-  judge: formatJudgeContext,
-};
+function formatContext(role: Role, context: RoleContext): string {
+  switch (role) {
+    case "skeptic":
+      return formatSkepticContext(context as SkepticContext);
+    case "architect":
+      return formatArchitectContext(context as ArchitectContext);
+    case "debugger":
+      return formatDebuggerContext(context as DebuggerContext);
+    case "judge":
+      return formatJudgeContext(context as JudgeContext);
+  }
+}
 
 function formatPriorExchange(prior: PriorExchange): string {
   let block = `## Prior Discussion (Round ${prior.round})
@@ -208,7 +214,7 @@ ${prior.unresolved_disagreements.map(d => `- ${d}`).join("\n")}`;
 
 export function buildPrompt(role: Role, message: string, context: RoleContext, priorExchange?: PriorExchange): string {
   const roleTemplate = ROLE_TEMPLATES[role];
-  const contextBlock = CONTEXT_FORMATTERS[role](context);
+  const contextBlock = formatContext(role, context);
 
   let prompt = `${roleTemplate}
 

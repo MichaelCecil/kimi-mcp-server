@@ -95,6 +95,18 @@ async function consultHandler(params: {
     };
   }
 
+  // Validate input size — prevent excessive token consumption
+  const MAX_MESSAGE_LENGTH = 10_000;
+  if (params.message.length > MAX_MESSAGE_LENGTH) {
+    return {
+      content: [{
+        type: "text",
+        text: `Error: message is too long (${params.message.length} chars, max ${MAX_MESSAGE_LENGTH}). Please summarize your request.`,
+      }],
+      isError: true,
+    };
+  }
+
   // Validate context against role-specific schema
   const contextSchema = CONTEXT_SCHEMAS[role];
   const contextResult = contextSchema.safeParse(params.context);
@@ -103,6 +115,24 @@ async function consultHandler(params: {
       content: [{
         type: "text",
         text: `Error: Invalid context for role "${role}". ${contextResult.error.message}`,
+      }],
+      isError: true,
+    };
+  }
+
+  // Validate context array sizes — prevent excessive token consumption
+  const MAX_ARRAY_ITEMS = 20;
+  const oversizedArrays: string[] = [];
+  for (const [key, value] of Object.entries(contextResult.data as Record<string, unknown>)) {
+    if (Array.isArray(value) && value.length > MAX_ARRAY_ITEMS) {
+      oversizedArrays.push(`${key} (${value.length} items)`);
+    }
+  }
+  if (oversizedArrays.length > 0) {
+    return {
+      content: [{
+        type: "text",
+        text: `Error: context arrays exceed ${MAX_ARRAY_ITEMS} items: ${oversizedArrays.join(", ")}. Please consolidate.`,
       }],
       isError: true,
     };

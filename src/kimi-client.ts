@@ -11,6 +11,7 @@ const KIMI_PATH = process.env.KIMI_PATH || "kimi";
 const AGENT_FILE = path.resolve(__dirname, "../config/readonly-consultant.yaml");
 const EMPTY_MCP = path.resolve(__dirname, "../config/empty-mcp.json");
 const TIMEOUT_MS = 180_000;
+const MAX_STDOUT_SIZE = 10 * 1024 * 1024; // 10MB
 
 export class KimiRetryableError extends Error {
   readonly retryable = true;
@@ -65,7 +66,13 @@ export async function executeKimi(prompt: string, workingDir: string): Promise<K
     let stdout = "";
     let stderr = "";
 
-    proc.stdout.on("data", (d: Buffer) => { stdout += d.toString(); });
+    proc.stdout.on("data", (d: Buffer) => {
+      stdout += d.toString();
+      if (stdout.length > MAX_STDOUT_SIZE) {
+        ac.abort();
+        reject(new Error(`Kimi stdout exceeded ${MAX_STDOUT_SIZE / 1024 / 1024}MB limit`));
+      }
+    });
     proc.stderr.on("data", (d: Buffer) => { stderr += d.toString(); });
 
     // Spawn-level errors (binary not found, permission denied)
@@ -74,6 +81,10 @@ export async function executeKimi(prompt: string, workingDir: string): Promise<K
       if (err.code === "ENOENT") {
         reject(new Error(
           `Kimi CLI not found at "${KIMI_PATH}". Install with: uv tool install kimi-cli`
+        ));
+      } else if (err.code === "EACCES") {
+        reject(new Error(
+          `Kimi CLI at "${KIMI_PATH}" is not executable. Fix with: chmod +x "${KIMI_PATH}"`
         ));
       } else {
         reject(new Error(`Kimi spawn error: ${err.message}`));
