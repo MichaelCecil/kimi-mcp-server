@@ -1,4 +1,4 @@
-import { spawn } from "child_process";
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "child_process";
 import { fileURLToPath } from "url";
 import path from "path";
 import fs from "fs";
@@ -12,6 +12,14 @@ const AGENT_FILE = path.resolve(__dirname, "../config/readonly-consultant.yaml")
 const EMPTY_MCP = path.resolve(__dirname, "../config/empty-mcp.json");
 const TIMEOUT_MS = 180_000;
 const MAX_STDOUT_SIZE = 10 * 1024 * 1024; // 10MB
+const SHUTDOWN_GRACE_MS = 5000; // SIGTERM → SIGKILL grace period
+
+// --- Process lifecycle tracking (for graceful shutdown) ---
+// Tracks active Kimi child processes so they can be cleaned up when
+// the MCP server receives SIGINT/SIGTERM. Without this, Kimi subprocesses
+// become orphans when Claude Code exits mid-consultation.
+const activeProcesses = new Set<ChildProcess>();
+let isShuttingDown = false;
 
 export class KimiRetryableError extends Error {
   readonly retryable = true;
@@ -19,6 +27,58 @@ export class KimiRetryableError extends Error {
     super(message);
     this.name = "KimiRetryableError";
   }
+}
+
+/**
+ * Check if a process is still running (not yet exited or killed).
+ * Safe to call on a ChildProcess in any state.
+ */
+function isAlive(proc: ChildProcess): boolean {
+  return proc.exitCode === null && proc.signalCode === null;
+}
+
+/**
+ * Gracefully terminate all active Kimi subprocesses.
+ * Sends SIGTERM, waits SHUTDOWN_GRACE_MS, then force-kills any survivors.
+ * After calling this, no new executeKimi calls will be accepted.
+ */
+export async function shutdownKimi(timeoutMs = SHUTDOWN_GRACE_MS): Promise<void> {
+  isShuttingDown = true;
+
+  if (activeProcesses.size === 0) return;
+
+  // Phase 1: Send SIGTERM to all alive processes
+  for (const proc of activeProcesses) {
+    if (isAlive(proc)) {
+      try {
+        proc.kill("SIGTERM");
+      } catch {
+        // already exited between check and kill — ignore
+      }
+    }
+  }
+
+  // Phase 2: Wait for graceful exit
+  await new Promise<void>(resolve => setTimeout(resolve, timeoutMs));
+
+  // Phase 3: Force-kill any survivors
+  for (const proc of activeProcesses) {
+    if (isAlive(proc)) {
+      try {
+        proc.kill("SIGKILL");
+      } catch {
+        // already exited — ignore
+      }
+    }
+  }
+}
+
+/**
+ * Test-only: reset shutdown state. Not for production use.
+ */
+export function __resetShutdownForTests(): void {
+  isShuttingDown = false;
+  activeProcesses.clear();
 }
 
 function validateSetup(): void {
@@ -44,6 +104,13 @@ function buildArgs(workingDir: string): string[] {
 export async function executeKimi(prompt: string, workingDir: string): Promise<KimiRawOutput> {
   validateSetup();
 
+  // Refuse new requests during shutdown — prevents race where a signal
+  // handler is running but a new consultation spawns a process that
+  // escapes the cleanup loop.
+  if (isShuttingDown) {
+    throw new Error("Kimi bridge is shutting down; no new consultations accepted.");
+  }
+
   return new Promise((resolve, reject) => {
     const ac = new AbortController();
     const timer = setTimeout(() => {
@@ -51,7 +118,7 @@ export async function executeKimi(prompt: string, workingDir: string): Promise<K
       reject(new Error(`Kimi timed out after ${TIMEOUT_MS / 1000}s`));
     }, TIMEOUT_MS);
 
-    let proc;
+    let proc: ChildProcessWithoutNullStreams;
     try {
       proc = spawn(KIMI_PATH, buildArgs(workingDir), {
         signal: ac.signal,
@@ -62,6 +129,8 @@ export async function executeKimi(prompt: string, workingDir: string): Promise<K
       reject(new Error(`Failed to spawn Kimi: ${err instanceof Error ? err.message : String(err)}`));
       return;
     }
+
+    activeProcesses.add(proc);
 
     let stdout = "";
     let stderr = "";
@@ -78,6 +147,7 @@ export async function executeKimi(prompt: string, workingDir: string): Promise<K
     // Spawn-level errors (binary not found, permission denied)
     proc.on("error", (err: NodeJS.ErrnoException) => {
       clearTimeout(timer);
+      activeProcesses.delete(proc);
       if (err.code === "ENOENT") {
         reject(new Error(
           `Kimi CLI not found at "${KIMI_PATH}". Install with: uv tool install kimi-cli`
@@ -97,6 +167,7 @@ export async function executeKimi(prompt: string, workingDir: string): Promise<K
 
     proc.on("close", (code: number | null) => {
       clearTimeout(timer);
+      activeProcesses.delete(proc);
 
       // Debug logging (opt-in via KIMI_BRIDGE_DEBUG=1)
       if (process.env.KIMI_BRIDGE_DEBUG === "1") {

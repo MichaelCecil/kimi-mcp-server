@@ -3,7 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import path from "path";
 import fs from "fs";
-import { executeKimi, KimiRetryableError } from "./kimi-client.js";
+import { executeKimi, KimiRetryableError, shutdownKimi } from "./kimi-client.js";
 import { buildPrompt, CONTEXT_SCHEMAS, PriorExchangeSchema, type Role, type RoleContext, type PriorExchange } from "./prompt-builder.js";
 import { buildConsultResult, type ConsultResult } from "./response-parser.js";
 import { findOversizedArrays, validatePriorExchangeSize } from "./validation.js";
@@ -281,9 +281,37 @@ if (toolEnabled) {
 
 // --- Start server ---
 
+/**
+ * Graceful shutdown: kill active Kimi subprocesses (SIGTERM → 5s → SIGKILL),
+ * close the MCP transport cleanly, then exit. Without this, child processes
+ * become orphans when Claude Code kills the parent mid-consultation.
+ */
+let shuttingDown = false;
+async function handleShutdown(signal: string): Promise<void> {
+  if (shuttingDown) return; // guard against concurrent SIGINT + SIGTERM
+  shuttingDown = true;
+
+  if (process.env.KIMI_BRIDGE_DEBUG === "1") {
+    process.stderr.write(`[kimi-bridge] Received ${signal}, shutting down...\n`);
+  }
+
+  try {
+    await shutdownKimi();
+    await server.close();
+  } catch (err) {
+    if (process.env.KIMI_BRIDGE_DEBUG === "1") {
+      process.stderr.write(`[kimi-bridge] Shutdown error: ${err}\n`);
+    }
+  }
+  process.exit(0);
+}
+
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
+
+  process.on("SIGINT", () => { void handleShutdown("SIGINT"); });
+  process.on("SIGTERM", () => { void handleShutdown("SIGTERM"); });
 
   if (process.env.KIMI_BRIDGE_DEBUG === "1") {
     process.stderr.write(
