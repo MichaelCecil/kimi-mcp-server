@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findOversizedArrays, validatePriorExchangeSize } from "../src/validation.js";
+import { findOversizedArrays, validatePriorExchangeSize, VALIDATION_LIMITS } from "../src/validation.js";
 import type { PriorExchange } from "../src/prompt-builder.js";
 
 describe("findOversizedArrays", () => {
@@ -77,20 +77,21 @@ describe("validatePriorExchangeSize", () => {
     expect(validatePriorExchangeSize(valid)).toBeNull();
   });
 
-  it("rejects claude_position over 5000 chars", () => {
-    const prior: PriorExchange = { ...valid, claude_position: "x".repeat(5001) };
+  it("rejects claude_position over limit", () => {
+    const overLimit = VALIDATION_LIMITS.claudePosition + 1;
+    const prior: PriorExchange = { ...valid, claude_position: "x".repeat(overLimit) };
     const err = validatePriorExchangeSize(prior);
     expect(err).toContain("claude_position too long");
-    expect(err).toContain("5001");
+    expect(err).toContain(String(overLimit));
   });
 
-  it("accepts claude_position exactly at 5000 chars", () => {
-    const prior: PriorExchange = { ...valid, claude_position: "x".repeat(5000) };
+  it("accepts claude_position exactly at limit", () => {
+    const prior: PriorExchange = { ...valid, claude_position: "x".repeat(VALIDATION_LIMITS.claudePosition) };
     expect(validatePriorExchangeSize(prior)).toBeNull();
   });
 
-  it("rejects claude_response over 3000 chars", () => {
-    const prior: PriorExchange = { ...valid, claude_response: "x".repeat(3001) };
+  it("rejects claude_response over limit", () => {
+    const prior: PriorExchange = { ...valid, claude_response: "x".repeat(VALIDATION_LIMITS.claudeResponse + 1) };
     expect(validatePriorExchangeSize(prior)).toContain("claude_response too long");
   });
 
@@ -99,24 +100,24 @@ describe("validatePriorExchangeSize", () => {
     expect(validatePriorExchangeSize(prior)).toBeNull();
   });
 
-  it("rejects kimi_objections with >10 items", () => {
-    const prior: PriorExchange = { ...valid, kimi_objections: Array(11).fill("obj") };
+  it("rejects kimi_objections over item count limit", () => {
+    const prior: PriorExchange = { ...valid, kimi_objections: Array(VALIDATION_LIMITS.objections + 1).fill("obj") };
     expect(validatePriorExchangeSize(prior)).toContain("kimi_objections has too many items");
   });
 
-  it("rejects kimi_objections with an item over 500 chars", () => {
-    const prior: PriorExchange = { ...valid, kimi_objections: ["ok", "x".repeat(501)] };
-    expect(validatePriorExchangeSize(prior)).toContain("kimi_objections has an item exceeding 500");
+  it("rejects kimi_objections with an item over char limit", () => {
+    const prior: PriorExchange = { ...valid, kimi_objections: ["ok", "x".repeat(VALIDATION_LIMITS.objectionItem + 1)] };
+    expect(validatePriorExchangeSize(prior)).toContain(`kimi_objections has an item exceeding ${VALIDATION_LIMITS.objectionItem}`);
   });
 
-  it("rejects unresolved_disagreements with >10 items", () => {
-    const prior: PriorExchange = { ...valid, unresolved_disagreements: Array(11).fill("d") };
+  it("rejects unresolved_disagreements over item count limit", () => {
+    const prior: PriorExchange = { ...valid, unresolved_disagreements: Array(VALIDATION_LIMITS.disagreements + 1).fill("d") };
     expect(validatePriorExchangeSize(prior)).toContain("unresolved_disagreements has too many items");
   });
 
-  it("rejects unresolved_disagreements with an item over 500 chars", () => {
-    const prior: PriorExchange = { ...valid, unresolved_disagreements: ["x".repeat(501)] };
-    expect(validatePriorExchangeSize(prior)).toContain("unresolved_disagreements has an item exceeding 500");
+  it("rejects unresolved_disagreements with an item over char limit", () => {
+    const prior: PriorExchange = { ...valid, unresolved_disagreements: ["x".repeat(VALIDATION_LIMITS.disagreementItem + 1)] };
+    expect(validatePriorExchangeSize(prior)).toContain(`unresolved_disagreements has an item exceeding ${VALIDATION_LIMITS.disagreementItem}`);
   });
 
   it("catches the single-field accumulation attack Kimi identified", () => {
@@ -124,7 +125,7 @@ describe("validatePriorExchangeSize", () => {
     // but the single oversized field should still be rejected
     const prior: PriorExchange = {
       round: 2,
-      claude_position: "x".repeat(19999), // way over individual limit
+      claude_position: "x".repeat(VALIDATION_LIMITS.claudePosition * 4), // way over individual limit
       kimi_objections: ["a"], // tiny
       unresolved_disagreements: [], // empty
     };

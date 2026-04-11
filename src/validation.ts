@@ -1,6 +1,21 @@
 import type { PriorExchange } from "./prompt-builder.js";
 
 /**
+ * Per-field size limits for prior_exchange. Prevents multi-round accumulation
+ * attacks where a single field balloons while others stay small.
+ * Exported so tests can reference the exact thresholds (avoids magic numbers).
+ * `as const` gives readonly semantics in the type system.
+ */
+export const VALIDATION_LIMITS = {
+  claudePosition: 5000,
+  claudeResponse: 3000,
+  objectionItem: 500,
+  objections: 10,
+  disagreementItem: 500,
+  disagreements: 10,
+} as const;
+
+/**
  * Recursively walk an object/array and return paths of any arrays
  * whose length exceeds the given limit. Catches nested arrays like
  * judge.options[].pros that would bypass a top-level-only check.
@@ -31,32 +46,25 @@ export function findOversizedArrays(value: unknown, limit: number, path = ""): s
  * Returns an error message if any limit is exceeded, null otherwise.
  */
 export function validatePriorExchangeSize(prior: PriorExchange): string | null {
-  const MAX_POSITION = 5000;
-  const MAX_RESPONSE = 3000;
-  const MAX_OBJECTION_ITEM = 500;
-  const MAX_OBJECTIONS = 10;
-  const MAX_DISAGREEMENT_ITEM = 500;
-  const MAX_DISAGREEMENTS = 10;
-
-  if (prior.claude_position.length > MAX_POSITION) {
-    return `prior_exchange.claude_position too long (${prior.claude_position.length} chars, max ${MAX_POSITION})`;
+  if (prior.claude_position.length > VALIDATION_LIMITS.claudePosition) {
+    return `prior_exchange.claude_position too long (${prior.claude_position.length} chars, max ${VALIDATION_LIMITS.claudePosition})`;
   }
-  if (prior.claude_response && prior.claude_response.length > MAX_RESPONSE) {
-    return `prior_exchange.claude_response too long (${prior.claude_response.length} chars, max ${MAX_RESPONSE})`;
+  if (prior.claude_response && prior.claude_response.length > VALIDATION_LIMITS.claudeResponse) {
+    return `prior_exchange.claude_response too long (${prior.claude_response.length} chars, max ${VALIDATION_LIMITS.claudeResponse})`;
   }
-  if (prior.kimi_objections.length > MAX_OBJECTIONS) {
-    return `prior_exchange.kimi_objections has too many items (${prior.kimi_objections.length}, max ${MAX_OBJECTIONS})`;
+  if (prior.kimi_objections.length > VALIDATION_LIMITS.objections) {
+    return `prior_exchange.kimi_objections has too many items (${prior.kimi_objections.length}, max ${VALIDATION_LIMITS.objections})`;
   }
-  const oversizedObjection = prior.kimi_objections.find(o => o.length > MAX_OBJECTION_ITEM);
+  const oversizedObjection = prior.kimi_objections.find(o => o.length > VALIDATION_LIMITS.objectionItem);
   if (oversizedObjection !== undefined) {
-    return `prior_exchange.kimi_objections has an item exceeding ${MAX_OBJECTION_ITEM} chars`;
+    return `prior_exchange.kimi_objections has an item exceeding ${VALIDATION_LIMITS.objectionItem} chars`;
   }
-  if (prior.unresolved_disagreements.length > MAX_DISAGREEMENTS) {
-    return `prior_exchange.unresolved_disagreements has too many items (${prior.unresolved_disagreements.length}, max ${MAX_DISAGREEMENTS})`;
+  if (prior.unresolved_disagreements.length > VALIDATION_LIMITS.disagreements) {
+    return `prior_exchange.unresolved_disagreements has too many items (${prior.unresolved_disagreements.length}, max ${VALIDATION_LIMITS.disagreements})`;
   }
-  const oversizedDisagreement = prior.unresolved_disagreements.find(d => d.length > MAX_DISAGREEMENT_ITEM);
+  const oversizedDisagreement = prior.unresolved_disagreements.find(d => d.length > VALIDATION_LIMITS.disagreementItem);
   if (oversizedDisagreement !== undefined) {
-    return `prior_exchange.unresolved_disagreements has an item exceeding ${MAX_DISAGREEMENT_ITEM} chars`;
+    return `prior_exchange.unresolved_disagreements has an item exceeding ${VALIDATION_LIMITS.disagreementItem} chars`;
   }
 
   return null;
