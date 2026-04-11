@@ -4,7 +4,9 @@
 
 ## What is This?
 
-Kimi MCP Server is an MCP (Model Context Protocol) bridge that lets Claude Code consult Kimi (another AI model) as a **read-only code analyst with web research capabilities**. Think of it as giving Claude a "second opinion" — when facing complex design decisions, tricky bugs, or architectural trade-offs, Claude can ask Kimi to independently read the codebase and search the web for relevant context (documentation, known issues, best practices), then bring those findings back to you.
+Kimi MCP Server is an MCP (Model Context Protocol) bridge that lets Claude Code consult Kimi (another AI model) in a **Claude-led challenge loop**. Claude forms a position first, Kimi challenges it as a skeptic, Claude adjudicates each objection, and a second round happens if disagreement remains. Kimi is a **read-only code analyst with web research capabilities** — it can read files and search the web, but it cannot execute commands or modify anything.
+
+The key insight: this is not "ask Kimi for advice" — it's "let Kimi challenge Claude's proposal". Claude remains the final arbiter; Kimi's role is to find flaws, surface risks, and propose alternatives.
 
 ## Why Build This?
 
@@ -70,14 +72,25 @@ The core design principles:
 | `prompt-builder.ts` | Role templates (skeptic/architect/debugger/judge), context formatting, JSON output instructions |
 | `response-parser.ts` | Stream-json line parsing, tool call/result pairing, JSON extraction from fenced/raw text, Zod validation |
 
+## Challenge-Loop Protocol
+
+Every consultation follows a structured multi-round protocol:
+
+1. **Claude forms a position first** — no calls to Kimi without a defensible proposal
+2. **Round 1** — Claude sends its position to Kimi (default role: `skeptic`). Kimi challenges it with risks, flaws, and alternatives.
+3. **Claude adjudicates inline** — each of Kimi's objections is marked ADOPT or REJECT with reasoning. Kimi's raw response is shown to the user verbatim.
+4. **Round 2** (mandatory unless Round 1 had zero rejections) — Claude's adjudication is sent back to Kimi via the `prior_exchange` field. Kimi challenges Claude's rejections.
+5. **Round 3** (optional) — only if Kimi raises genuinely new high-value arguments. Hard maximum.
+6. **Claude makes the final decision** — unresolved disagreements are documented but Claude decides.
+
 ## Four Consultation Roles
 
 | Role | When to Use | What It Does |
 |---|---|---|
-| **skeptic** | Before committing to an approach | Actively challenges assumptions, finds flaws, identifies risks you haven't considered |
-| **architect** | Design decisions, tech choices | Reviews for scalability, maintainability, separation of concerns, trade-off analysis |
-| **debugger** | Bug investigation hitting a wall | Traces code paths, proposes root cause hypotheses, compares actual vs expected behavior |
-| **judge** | Choosing between 2+ options | Objectively evaluates each option against criteria with explicit pros/cons/weights |
+| **skeptic** (default) | Challenging Claude's proposed approach | Finds flaws, surfaces risks, identifies hidden assumptions |
+| **architect** | When Claude has no defensible proposal yet | Independent design input for scalability, maintainability, trade-offs |
+| **debugger** | Debugging after 2+ failed attempts | Challenges Claude's root-cause hypothesis, traces code paths |
+| **judge** | Comparing 2+ already-formed approaches | Objectively evaluates each option against criteria |
 
 ## Prerequisites
 
@@ -91,6 +104,7 @@ git clone git@github.com:MichaelCecil/kimi-mcp-server.git
 cd kimi-mcp-server
 npm install
 npm run build
+npm test   # optional: verify parser tests pass
 ```
 
 ## Configuration
@@ -102,6 +116,7 @@ npm run build
 | `KIMI_BRIDGE_TOOL_ENABLED` | `0` | Set to `1` to enable the `consult_kimi` tool |
 | `KIMI_BRIDGE_AUTO_ENABLED` | `0` | Set to `1` to let Claude proactively call Kimi (otherwise manual only) |
 | `KIMI_BRIDGE_DEBUG` | `0` | Set to `1` to enable debug logging to stderr |
+| `KIMI_BRIDGE_LANG` | (unset) | Force Kimi output language (e.g., `Chinese`, `English`). When unset, Kimi matches the language of the consultation request. |
 | `KIMI_PATH` | `kimi` | Path to the Kimi CLI binary |
 
 ### Claude Code MCP Setup
@@ -170,7 +185,7 @@ Every consultation returns a structured `ConsultResult`:
       "tool": "ReadFile",
       "tool_call_id": "call_abc",
       "args": { "path": "src/server.ts" },
-      "summary": "First 200 chars of file content..."
+      "summary": "First 800 chars of file content..."
     }
   ],
   "confidence": "high: analysis covers all relevant code paths",
@@ -193,10 +208,14 @@ kimi-mcp-server/
 │   ├── kimi-client.ts        # Kimi CLI spawning, I/O, timeout, error handling
 │   ├── prompt-builder.ts     # Role templates and context formatting
 │   └── response-parser.ts    # Stream-JSON parsing, tool trace extraction
+├── tests/
+│   ├── response-parser.test.ts   # Parser regression tests (brace-depth extraction, stream-json)
+│   └── prompt-builder.test.ts    # Prompt template rendering tests
 ├── config/
 │   ├── readonly-consultant.yaml  # Kimi agent config (read-only + web tools)
 │   ├── system-prompt.md          # Kimi system prompt with security rules
 │   └── empty-mcp.json            # Empty MCP config for isolated Kimi runs
+├── CLAUDE.md                 # Developer onboarding and design decisions
 ├── package.json
 ├── tsconfig.json
 ├── README.md                 # English documentation

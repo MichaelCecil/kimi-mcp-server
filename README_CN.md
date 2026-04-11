@@ -4,7 +4,9 @@
 
 ## 这是什么？
 
-Kimi MCP Server 是一个 MCP（Model Context Protocol）桥接服务，让 Claude Code 可以咨询 Kimi（另一个 AI 模型）作为**具备联网能力的只读代码分析师**。你可以把它理解为给 Claude 提供一个"第二意见"——当面对复杂的设计决策、棘手的 Bug 或架构权衡时，Claude 可以请 Kimi 独立阅读代码库并搜索网络获取相关上下文（文档、已知问题、最佳实践），然后把分析结果带回给你。
+Kimi MCP Server 是一个 MCP（Model Context Protocol）桥接服务，让 Claude Code 可以在**Claude 主导的 challenge loop**中咨询 Kimi（另一个 AI 模型）。Claude 先形成自己的方案，Kimi 以质疑者身份挑战，Claude 逐条裁决（采纳/驳回），如果还有分歧进入第二轮。Kimi 是**具备联网能力的只读代码分析师**——它可以读文件和搜索网络，但不能执行命令或修改任何东西。
+
+核心理念：这不是"问 Kimi 要建议"，而是"让 Kimi 挑战 Claude 的方案"。Claude 始终是最终裁决者，Kimi 的职责是找出缺陷、暴露风险、提出替代方案。
 
 ## 为什么要做这个？
 
@@ -70,14 +72,25 @@ Kimi MCP Server 是一个 MCP（Model Context Protocol）桥接服务，让 Clau
 | `prompt-builder.ts` | 角色模板（质疑者/架构师/调试器/评判者）、上下文格式化、JSON 输出指令 |
 | `response-parser.ts` | Stream-json 逐行解析、工具调用/结果配对、JSON 提取（支持围栏/裸文本）、Zod 验证 |
 
+## Challenge-Loop 协议
+
+每次咨询都遵循结构化的多轮协议：
+
+1. **Claude 先形成立场** — 没有可辩护的方案就不调用 Kimi
+2. **第 1 轮** — Claude 把立场发给 Kimi（默认角色：`skeptic`）。Kimi 找风险、缺陷和替代方案。
+3. **Claude 逐条裁决** — 每个异议标记为"采纳"或"驳回"并给出理由。Kimi 的原始响应会完整展示给用户。
+4. **第 2 轮**（必须，除非第 1 轮零驳回）— Claude 的裁决通过 `prior_exchange` 字段传回 Kimi。Kimi 挑战 Claude 的驳回理由。
+5. **第 3 轮**（可选）— 仅当 Kimi 提出全新的高价值论点时。硬上限。
+6. **Claude 做最终决定** — 未解决的分歧会记录在案，但由 Claude 裁决。
+
 ## 四种咨询角色
 
 | 角色 | 使用场景 | 做什么 |
 |---|---|---|
-| **skeptic（质疑者）** | 确定方案之前 | 主动挑战假设，找出缺陷，识别你没有考虑到的风险 |
-| **architect（架构师）** | 设计决策、技术选型 | 从可扩展性、可维护性、关注点分离、权衡分析的角度评审 |
-| **debugger（调试器）** | Bug 调查陷入僵局 | 追踪代码路径，提出根本原因假说，对比实际行为与预期行为 |
-| **judge（评判者）** | 在 2 个以上方案中做选择 | 根据评估标准客观评价每个方案，列出优缺点和权重 |
+| **skeptic（质疑者）**（默认） | 挑战 Claude 已形成的方案 | 找出缺陷，暴露风险，识别隐藏假设 |
+| **architect（架构师）** | Claude 尚未形成可辩护方案时 | 独立的设计输入（可扩展性、可维护性、权衡） |
+| **debugger（调试器）** | 调试 2+ 次失败后 | 挑战 Claude 的根因假说，追踪代码路径 |
+| **judge（评判者）** | 比较 2+ 个已形成的方案 | 根据标准客观评价每个方案 |
 
 ## 前置要求
 
@@ -91,6 +104,7 @@ git clone git@github.com:MichaelCecil/kimi-mcp-server.git
 cd kimi-mcp-server
 npm install
 npm run build
+npm test   # 可选：验证 parser 测试通过
 ```
 
 ## 配置
@@ -102,6 +116,7 @@ npm run build
 | `KIMI_BRIDGE_TOOL_ENABLED` | `0` | 设为 `1` 启用 `consult_kimi` 工具 |
 | `KIMI_BRIDGE_AUTO_ENABLED` | `0` | 设为 `1` 允许 Claude 主动调用 Kimi（否则仅手动触发） |
 | `KIMI_BRIDGE_DEBUG` | `0` | 设为 `1` 启用调试日志输出到 stderr |
+| `KIMI_BRIDGE_LANG` | 未设置 | 强制 Kimi 输出语言（如 `Chinese`、`English`）。未设置时自动匹配咨询请求的语言。 |
 | `KIMI_PATH` | `kimi` | Kimi CLI 二进制文件路径 |
 
 ### Claude Code MCP 配置
@@ -170,7 +185,7 @@ Claude 会以 `judge` 角色调用，提供结构化的方案描述（含优缺�
       "tool": "ReadFile",
       "tool_call_id": "call_abc",
       "args": { "path": "src/server.ts" },
-      "summary": "文件内容前 200 字符..."
+      "summary": "文件内容前 800 字符..."
     }
   ],
   "confidence": "high: 分析覆盖了所有相关代码路径",
@@ -193,10 +208,14 @@ kimi-mcp-server/
 │   ├── kimi-client.ts        # Kimi CLI 进程管理、I/O、超时、错误处理
 │   ├── prompt-builder.ts     # 角色模板和上下文格式化
 │   └── response-parser.ts    # Stream-JSON 解析、工具轨迹提取
+├── tests/
+│   ├── response-parser.test.ts   # Parser 回归测试（花括号深度提取、stream-json）
+│   └── prompt-builder.test.ts    # Prompt 模板渲染测试
 ├── config/
 │   ├── readonly-consultant.yaml  # Kimi 代理配置（只读 + 联网工具）
 │   ├── system-prompt.md          # Kimi 系统提示（安全规则）
 │   └── empty-mcp.json            # 空 MCP 配置（隔离 Kimi 运行）
+├── CLAUDE.md                     # 开发者上手与设计决策
 ├── package.json
 ├── tsconfig.json
 ├── README.md                     # 英文文档
